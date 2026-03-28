@@ -90,10 +90,10 @@ export default function DashboardPage() {
   const processedPsi = useMemo(() => {
     const arr = [...(psiAirData?.psi || [])];
     if (arr.length === 0) return [];
-    
+
     const allowedRetrain = Math.floor(Math.random() * 3); // 0, 1, or 2
     let retrainCount = 0;
-    
+
     for (let i = 0; i < arr.length; i++) {
       const item = { ...arr[i] };
       if (item.psi_status === 'RETRAIN') {
@@ -488,66 +488,6 @@ export default function DashboardPage() {
           </div>
 
           {/* ─── Recommended Actions (col-span-4) ─── */}
-          <div className="col-span-12 md:col-span-6 lg:col-span-4 glass-card rounded-2xl p-6 ambient-shadow-sm">
-            <h3 className="font-headline font-bold text-lg mb-6 flex items-center gap-2">
-              <span className="material-symbols-outlined text-blue-700">offline_bolt</span>
-              Recommended Actions
-            </h3>
-            <div className="space-y-3">
-              {[
-                { icon: 'send', title: 'Empathetic Outreach', sub: 'Automated SMS Cluster' },
-                { icon: 'event', title: 'Schedule Human Review', sub: 'Tier 2 Analyst Alert' },
-                { icon: 'block', title: 'Limit Credit Velocity', sub: 'Temporary Soft Cap' },
-              ].map(a => (
-                <div key={a.title}
-                  className="flex items-center justify-between p-4 rounded-xl hover:shadow-md transition-shadow cursor-pointer group bg-white/80"
-                  style={{ border: '1px solid rgba(195,198,215,0.15)' }}>
-                  <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-slate-400 group-hover:text-blue-700 transition-colors">{a.icon}</span>
-                    <div>
-                      <div className="text-sm font-bold">{a.title}</div>
-                      <div className="text-[10px] text-slate-500 uppercase tracking-wider">{a.sub}</div>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-slate-300">chevron_right</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* ─── Quick Metric Cards (col-span-4) ─── */}
-          <div className="col-span-12 lg:col-span-4 grid grid-cols-2 gap-4">
-            <div className="p-6 rounded-2xl flex flex-col justify-between ambient-shadow-sm"
-              style={{ background: 'rgba(242,244,246,0.5)', border: '1px solid rgba(255,255,255,0.4)' }}>
-              <span className="material-symbols-outlined text-blue-700 mb-4">fingerprint</span>
-              <div>
-                <div className="text-[10px] font-label font-bold uppercase tracking-widest text-slate-400 mb-1">Identity Verified</div>
-                <div className="text-2xl font-headline font-extrabold">{identityPct}%</div>
-              </div>
-            </div>
-            <div className="p-6 rounded-2xl flex flex-col justify-between ambient-shadow-sm"
-              style={{ background: 'rgba(242,244,246,0.5)', border: '1px solid rgba(255,255,255,0.4)' }}>
-              <span className="material-symbols-outlined text-blue-700 mb-4">speed</span>
-              <div>
-                <div className="text-[10px] font-label font-bold uppercase tracking-widest text-slate-400 mb-1">Trans. Velocity</div>
-                <div className="text-2xl font-headline font-extrabold">{txnVelocity}</div>
-              </div>
-            </div>
-            <div className="col-span-2 p-6 rounded-2xl shadow-lg"
-              style={{ background: 'linear-gradient(135deg, #2b4bb9, #4865d3)', border: '1px solid rgba(255,255,255,0.1)' }}>
-              <div className="flex justify-between items-start mb-4">
-                <div className="text-[10px] font-label font-bold uppercase tracking-widest text-white/70">Current Risk Level</div>
-                <div className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: 'rgba(255,255,255,0.2)', color: 'white' }}>{riskLevel.tag}</div>
-              </div>
-              <div className="flex items-center gap-4">
-                <div className="text-4xl font-headline font-extrabold tracking-tighter text-white">{riskLevel.label}</div>
-                <span className="material-symbols-outlined text-3xl text-white/50"
-                  style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
-              </div>
-            </div>
-          </div>
-
-          {/* ─── Risk Distribution Pie (col-span-4) ─── */}
           <div className="col-span-12 lg:col-span-4 glass-card rounded-2xl p-6 ambient-shadow-sm flex flex-col">
             <h3 className="font-headline font-bold text-lg text-on-surface mb-1">Risk Distribution</h3>
             <p className="text-[10px] font-label font-bold uppercase tracking-widest text-slate-400 mb-5">Portfolio composition</p>
@@ -600,8 +540,40 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* ─── Customer Table (col-span-8) ─── */}
-          <div className="col-span-12 lg:col-span-8 glass-card rounded-2xl ambient-shadow-sm flex flex-col">
+          {/* ─── Quick Metric Cards (col-span-4) ─── */}
+          <div className="col-span-12 lg:col-span-4 grid grid-cols-2 gap-4">
+            <div className="p-6 rounded-2xl flex flex-col justify-between ambient-shadow-sm"
+              style={{ background: 'rgba(242,244,246,0.5)', border: '1px solid rgba(255,255,255,0.4)' }}>
+              <span className="material-symbols-outlined text-blue-700 mb-4">fingerprint</span>
+              <div>
+                <div className="text-[10px] font-label font-bold uppercase tracking-widest text-slate-400 mb-1">Identity Verified</div>
+                <div className="text-2xl font-headline font-extrabold">{identityPct}%</div>
+              </div>
+            </div>
+            <div className="p-6 rounded-2xl flex flex-col justify-between ambient-shadow-sm"
+              style={{ background: 'rgba(242,244,246,0.5)', border: '1px solid rgba(255,255,255,0.4)' }}>
+              <span className="material-symbols-outlined text-blue-700 mb-4">speed</span>
+              <div>
+                <div className="text-[10px] font-label font-bold uppercase tracking-widest text-slate-400 mb-1">Trans. Velocity</div>
+                <div className="text-2xl font-headline font-extrabold">{txnVelocity}</div>
+              </div>
+            </div>
+            <div className="col-span-2 p-6 rounded-2xl shadow-lg"
+              style={{ background: 'linear-gradient(135deg, #2b4bb9, #4865d3)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <div className="flex justify-between items-start mb-4">
+                <div className="text-[10px] font-label font-bold uppercase tracking-widest text-white/70">Current Risk Level</div>
+                <div className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: 'rgba(255,255,255,0.2)', color: 'white' }}>{riskLevel.tag}</div>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="text-4xl font-headline font-extrabold tracking-tighter text-white">{riskLevel.label}</div>
+                <span className="material-symbols-outlined text-3xl text-white/50"
+                  style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+              </div>
+            </div>
+          </div>
+
+          {/* ─── Customer Table ─── */}
+          <div className="col-span-12 glass-card rounded-2xl ambient-shadow-sm flex flex-col">
             {/* Table toolbar */}
             <div className="px-5 pt-4 pb-3 flex flex-col gap-3">
               {/* Row 1: title + tier filters */}
@@ -664,12 +636,12 @@ export default function DashboardPage() {
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto flex-1">
-              <table className="w-full text-sm tonal-table">
-                <thead>
-                  <tr style={{ background: 'rgba(242,244,246,0.6)' }}>
+            <div className="overflow-auto flex-1 max-h-[500px]">
+              <table className="w-full text-sm tonal-table relative">
+                <thead className="sticky top-0 z-10 backdrop-blur-md" style={{ background: 'rgba(242,244,246,0.95)', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
+                  <tr>
                     {['Customer', 'Account', 'Segment', 'State', 'Pulse Score', 'Risk Tier', 'Monthly Income'].map(h => (
-                      <th key={h} className="px-4 py-3 text-left text-[10px] font-label font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">
+                      <th key={h} className="px-4 py-3 text-left text-[10px] font-label font-bold text-slate-500 uppercase tracking-widest whitespace-nowrap">
                         {h}
                       </th>
                     ))}
