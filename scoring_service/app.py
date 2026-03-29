@@ -25,7 +25,8 @@ from fastapi import FastAPI, HTTPException, Query, Depends, Security
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-import jwt
+
+
 
 from config.settings import get_settings
 from schemas.transaction_event import TransactionEvent
@@ -371,47 +372,33 @@ if __name__ == "__main__":
 
 # ── Additional endpoints for dashboard (Layer 7) ──────────────────────────────
 
-JWT_SECRET = "sentinel_jwt_secret_v2_2026"
 security = HTTPBearer()
 
+ADMINS = [
+    "manjunathmurali20@gmail.com", "testuser1togethr@gmail.com",
+    "tanmay06lko@gmail.com", "sanyogeetapradhan@gmail.com",
+    "sanyogaming25@gmail.com", "sundranidevraj@gmail.com",
+    "rajatdalalpaaji@gmail.com", "akshaysinghpaaji@gmail.com",
+    "sohanj9106@gmail.com", "sohan2.9106@gmail.com"
+]
+
 def get_current_admin(credentials: HTTPAuthorizationCredentials = Security(security)):
-    token = credentials.credentials
-    admins = [
-        "manjunathmurali20@gmail.com", "testuser1togethr@gmail.com",
-        "tanmay06lko@gmail.com", "sanyogeetapradhan@gmail.com",
-        "sanyogaming25@gmail.com", "sundranidevraj@gmail.com",
-        "rajatdalalpaaji@gmail.com", "akshaysinghpaaji@gmail.com",
-        "sohanj9106@gmail.com", "sohan2.9106@gmail.com"
-    ]
-    if token in admins:
-        return token
+    email = credentials.credentials
+    if email in ADMINS:
+        return email
     raise HTTPException(status_code=401, detail="Invalid token")
 
 @app.post("/auth/login")
 async def login(form_data: dict):
     """
-    JWT authentication.
+    Simple email/password authentication — returns email as the token.
     """
     email    = form_data.get("username", "")
     password = form_data.get("password", "")
-    
-    admins = [
-        "manjunathmurali20@gmail.com",
-        "testuser1togethr@gmail.com",
-        "tanmay06lko@gmail.com",
-        "sanyogeetapradhan@gmail.com",
-        "sanyogaming25@gmail.com",
-        "sundranidevraj@gmail.com",
-        "rajatdalalpaaji@gmail.com",
-        "akshaysinghpaaji@gmail.com",
-        "sohanj9106@gmail.com",
-        "sohan2.9106@gmail.com"
-    ]
-    
-    if email in admins and password == "admin@123":
-        token = jwt.encode({"email": email, "role": "admin"}, JWT_SECRET, algorithm="HS256")
+   
+    if email in ADMINS and password == "admin@123":
         return {
-            "access_token": token,
+            "access_token": email,
             "role":         "admin",
             "full_name":    email.split("@")[0].title(),
         }
@@ -461,7 +448,7 @@ async def get_portfolio_metrics(admin_email: str = Depends(get_current_admin)):
 
         # Customers scored
         cursor.execute("""
-            SELECT COUNT(DISTINCT ps.customer_id) AS scored 
+            SELECT COUNT(DISTINCT ps.customer_id) AS scored
             FROM pulse_scores ps
             JOIN customers c ON c.customer_id = ps.customer_id
             WHERE c.admin_email = %s
@@ -470,7 +457,7 @@ async def get_portfolio_metrics(admin_email: str = Depends(get_current_admin)):
 
         # Recent high-severity events (last 24h)
         cursor.execute("""
-            SELECT COUNT(*) AS cnt 
+            SELECT COUNT(*) AS cnt
             FROM transaction_pulse_events tpe
             JOIN customers c ON c.customer_id = tpe.customer_id
             WHERE tpe.event_ts > NOW() - INTERVAL '24 hours'
@@ -664,7 +651,7 @@ async def get_customer_profile(customer_id: str):
 
 
 @app.get("/interventions/pending")
-async def get_pending_interventions(admin_email: str = Depends(get_current_admin)):
+async def get_pending_interventions():
     """
     Returns customers in HIGH or CRITICAL risk tier who have NOT received
     an intervention email in the current calendar week.
@@ -682,14 +669,13 @@ async def get_pending_interventions(admin_email: str = Depends(get_current_admin
             ) ps
             JOIN customers c ON c.customer_id = ps.customer_id
             WHERE ps.risk_tier <= 2
-            AND c.admin_email = %s
             AND NOT EXISTS (
                 SELECT 1
                 FROM interventions i
                 WHERE i.customer_id = ps.customer_id
                   AND i.sent_at >= NOW() - INTERVAL '7 days'
             )
-        """, (admin_email,))
+        """)
         rows = cursor.fetchall()
         return {
             "total": len(rows),
@@ -718,7 +704,7 @@ async def create_intervention(payload: dict):
     customer_id = payload.get("customer_id")
     risk_tier = payload.get("risk_tier")
     intervention_id = payload.get("intervention_id")
-    
+   
     if not customer_id or not risk_tier:
         raise HTTPException(status_code=400, detail="Missing customer_id or risk_tier")
 
@@ -737,7 +723,7 @@ async def create_intervention(payload: dict):
                 VALUES (%s, %s, 'SENT')
                 RETURNING intervention_id
             """, (customer_id, risk_tier))
-            
+           
         final_id = cursor.fetchone()[0]
         conn.commit()
         return {"intervention_id": str(final_id), "status": "SENT"}
@@ -777,7 +763,7 @@ async def get_interventions():
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
         cursor.execute("""
-            SELECT i.intervention_id, i.customer_id, c.first_name, c.last_name, 
+            SELECT i.intervention_id, i.customer_id, c.first_name, c.last_name,
                    i.risk_tier, i.sent_at, i.status, i.acknowledged_at
             FROM interventions i
             JOIN customers c ON c.customer_id = i.customer_id
@@ -1025,7 +1011,7 @@ async def get_intervention_details(intervention_id: str):
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
         cursor.execute("""
-            SELECT 
+            SELECT
                 i.intervention_id,
                 i.customer_id,
                 i.risk_tier,
@@ -1229,7 +1215,7 @@ async def get_psi_air_monitoring():
     conn = _get_db()
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
-        
+       
         # Fetch PSI monitoring data (Latest per feature)
         cursor.execute("""
             SELECT DISTINCT ON (feature_name)
@@ -1243,7 +1229,7 @@ async def get_psi_air_monitoring():
             ORDER BY feature_name ASC, monitored_at DESC
         """)
         psi_rows = cursor.fetchall()
-        
+       
         # Fetch AIR monitoring data (Latest per feature)
         cursor.execute("""
             SELECT DISTINCT ON (feature_name)
@@ -1257,14 +1243,14 @@ async def get_psi_air_monitoring():
             ORDER BY feature_name ASC, monitored_at DESC
         """)
         air_rows = cursor.fetchall()
-        
+       
         # Get latest timestamp
         cursor.execute("""
             SELECT MAX(monitored_at) as latest_update
             FROM model_monitoring
         """)
         latest = cursor.fetchone()
-        
+       
         return {
             "latest_update": latest["latest_update"].isoformat() if latest and latest["latest_update"] else None,
             "psi": [
@@ -1304,7 +1290,7 @@ async def get_full_audit_trail(
     conn = _get_db()
     try:
         cursor = conn.cursor(cursor_factory=RealDictCursor)
-        
+       
         if customer_id:
             cursor.execute("""
                 SELECT
@@ -1354,9 +1340,9 @@ async def get_full_audit_trail(
                 ORDER BY event_ts DESC
                 LIMIT %s
             """, (limit,))
-        
+       
         rows = cursor.fetchall()
-        
+       
         return {
             "total": len(rows),
             "customer_id": customer_id,
@@ -1761,7 +1747,7 @@ async def get_gig_worker_metrics(
             profile = cur.fetchone()
             if not profile:
                 raise HTTPException(status_code=404, detail="Gig worker not found")
-                
+               
             if profile.get('assessed_at'):
                 profile['assessed_at'] = profile['assessed_at'].isoformat()
 
@@ -1797,7 +1783,7 @@ async def get_gig_worker_metrics(
 
             # 4. Recent Transactions
             cur.execute("""
-                SELECT transaction_id, receiver_name, sender_name, amount, platform, payment_status, 
+                SELECT transaction_id, receiver_name, sender_name, amount, platform, payment_status,
                        txn_timestamp, balance_before, balance_after
                 FROM transactions
                 WHERE customer_id = %s
@@ -1821,7 +1807,7 @@ async def get_gig_worker_metrics(
                 "avg_monthly_balance": avg_monthly_balance,
                 "recent_transactions": transactions
             }
-            
+           
     except HTTPException:
         raise
     except Exception as e:

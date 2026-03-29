@@ -12,6 +12,48 @@ interface Suggestion {
   description: string;
 }
 
+interface BankProduct {
+  id: number;
+  name: string;
+  tagline: string;
+  description: string;
+  pulse_reduction_pct: number;
+  icon: string;
+  color: string;
+}
+
+// ─── Bank Products (3 innovative offerings) ───────────────────────────────────
+
+const BANK_PRODUCTS: BankProduct[] = [
+  {
+    id: 1,
+    name: 'Debt Consolidation Loan',
+    tagline: 'Simplify. Reduce. Recover.',
+    description: 'Consolidate all high-interest debts into a single low-rate EMI, cutting monthly outflow and eliminating missed-payment stress signals in 90 days.',
+    pulse_reduction_pct: 35,
+    icon: 'merge',
+    color: 'indigo',
+  },
+  {
+    id: 2,
+    name: 'FlexiSave EMI Shield',
+    tagline: 'Never Miss an EMI Again.',
+    description: 'Auto-funded safety net that draws from a secured micro-savings reserve to cover EMI payments before any failure is recorded on the risk engine.',
+    pulse_reduction_pct: 28,
+    icon: 'shield',
+    color: 'emerald',
+  },
+  {
+    id: 3,
+    name: 'Income Stabilizer Plan',
+    tagline: 'Steady Income. Steady Score.',
+    description: 'Credit-linked income supplement aligned with salary cycles that prevents cash-flow stress spikes and builds a positive transaction baseline over 6 months.',
+    pulse_reduction_pct: 22,
+    icon: 'trending_up',
+    color: 'violet',
+  },
+];
+
 interface PendingCustomer {
   customer_id: string;
   first_name: string;
@@ -39,6 +81,7 @@ interface ModalState {
   step: ModalStep;
   suggestions: Suggestion[];
   selectedSuggestion: Suggestion | null;
+  selectedProduct: BankProduct | null;
   officerComment: string;
   loadingSuggestions: boolean;
   suggestionError: string | null;
@@ -97,6 +140,7 @@ export default function InterventionsPage() {
       last_name: string;
       risk_tier: string;
       selected_relief?: Suggestion;
+      selected_product?: BankProduct;
       officer_comment?: string;
     }) => sentinelApi.sendInterventionEmail(payload).then(res => res.data),
 
@@ -123,6 +167,7 @@ export default function InterventionsPage() {
       step: 'suggestions',
       suggestions: [],
       selectedSuggestion: null,
+      selectedProduct: null,
       officerComment: '',
       loadingSuggestions: true,
       suggestionError: null,
@@ -171,19 +216,21 @@ export default function InterventionsPage() {
     } : null);
   };
 
-  const handleSelectSuggestion  = (s: Suggestion) => setModal(prev => prev ? { ...prev, selectedSuggestion: s } : null);
-  const handleProceedToConfirm  = ()               => setModal(prev => prev ? { ...prev, step: 'confirm' } : null);
-  const handleBackToSuggestions = ()               => setModal(prev => prev ? { ...prev, step: 'suggestions' } : null);
+  const handleSelectSuggestion  = (s: Suggestion)   => setModal(prev => prev ? { ...prev, selectedSuggestion: s } : null);
+  const handleSelectProduct     = (p: BankProduct)  => setModal(prev => prev ? { ...prev, selectedProduct: prev.selectedProduct?.id === p.id ? null : p } : null);
+  const handleProceedToConfirm  = ()                => setModal(prev => prev ? { ...prev, step: 'confirm' } : null);
+  const handleBackToSuggestions = ()                => setModal(prev => prev ? { ...prev, step: 'suggestions' } : null);
 
   const handleConfirmSend = () => {
     if (!modal) return;
     sendMutation.mutate({
-      customer_id:     modal.customer.customer_id,
-      first_name:      modal.customer.first_name,
-      last_name:       modal.customer.last_name,
-      risk_tier:       modal.customer.risk_label,
-      selected_relief: modal.selectedSuggestion ?? undefined,
-      officer_comment: modal.officerComment.trim() || undefined,
+      customer_id:      modal.customer.customer_id,
+      first_name:       modal.customer.first_name,
+      last_name:        modal.customer.last_name,
+      risk_tier:        modal.customer.risk_label,
+      selected_relief:  modal.selectedSuggestion ?? undefined,
+      selected_product: modal.selectedProduct ?? undefined,
+      officer_comment:  modal.officerComment.trim() || undefined,
     });
   };
 
@@ -564,6 +611,61 @@ export default function InterventionsPage() {
                     </div>
                   )}
 
+                  {/* ── Bank's Innovative Products ── */}
+                  {!modal.loadingSuggestions && (
+                    <div className="pt-4 border-t border-slate-100 space-y-3">
+                      <div>
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          🏦 Bank's Recommended Products
+                        </p>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Select one product to include a future pulse score prediction in the customer's report
+                        </p>
+                      </div>
+                      {BANK_PRODUCTS.map(product => {
+                        const isSelected = modal.selectedProduct?.id === product.id;
+                        const colorMap: Record<string, { border: string; bg: string; text: string; badge: string; iconBg: string }> = {
+                          indigo:  { border: 'border-indigo-500', bg: 'bg-indigo-50',  text: 'text-indigo-800', badge: 'bg-indigo-100 text-indigo-700', iconBg: 'bg-indigo-100 text-indigo-600' },
+                          emerald: { border: 'border-emerald-500', bg: 'bg-emerald-50', text: 'text-emerald-800', badge: 'bg-emerald-100 text-emerald-700', iconBg: 'bg-emerald-100 text-emerald-600' },
+                          violet:  { border: 'border-violet-500', bg: 'bg-violet-50',  text: 'text-violet-800', badge: 'bg-violet-100 text-violet-700', iconBg: 'bg-violet-100 text-violet-600' },
+                        };
+                        const colors = colorMap[product.color] || colorMap.indigo;
+                        return (
+                          <button
+                            key={product.id}
+                            onClick={() => handleSelectProduct(product)}
+                            className={`w-full text-left p-3.5 rounded-xl border-2 transition-all ${
+                              isSelected ? `${colors.border} ${colors.bg}` : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3">
+                              <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${isSelected ? colors.iconBg : 'bg-slate-100 text-slate-500'}`}>
+                                <span className="material-symbols-outlined text-lg">{product.icon}</span>
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className={`font-bold text-sm ${isSelected ? colors.text : 'text-slate-800'}`}>
+                                    {product.name}
+                                  </span>
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSelected ? colors.badge : 'bg-slate-100 text-slate-500'}`}>
+                                    ↓{product.pulse_reduction_pct}% pulse drop est.
+                                  </span>
+                                </div>
+                                <p className="text-[11px] italic text-slate-400 mt-0.5">{product.tagline}</p>
+                                <p className={`text-xs mt-1 leading-relaxed ${isSelected ? colors.text : 'text-slate-500'}`}>
+                                  {product.description}
+                                </p>
+                              </div>
+                              <div className={`mt-0.5 w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center ${isSelected ? `${colors.border} ${colors.iconBg}` : 'border-slate-300'}`}>
+                                {isSelected && <span className="material-symbols-outlined text-current" style={{ fontSize: '12px' }}>check</span>}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {!modal.loadingSuggestions && modal.suggestions.length > 0 && (
                     <div className="flex gap-3 pt-3 border-t border-slate-100">
                       <button
@@ -613,15 +715,35 @@ export default function InterventionsPage() {
                   />
                 </div>
 
+                {modal.selectedProduct && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Selected Bank Product</p>
+                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex items-start gap-3">
+                      <span className="material-symbols-outlined text-indigo-500 text-2xl mt-0.5">{modal.selectedProduct.icon}</span>
+                      <div>
+                        <p className="font-bold text-indigo-800 text-sm">{modal.selectedProduct.name}</p>
+                        <p className="text-xs text-indigo-600 italic mt-0.5">{modal.selectedProduct.tagline}</p>
+                        <p className="text-sm text-indigo-700 mt-1 leading-relaxed">{modal.selectedProduct.description}</p>
+                        <p className="text-xs font-bold text-indigo-600 mt-2">
+                          Projected pulse score reduction: ↓{modal.selectedProduct.pulse_reduction_pct}% over 6 months
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="bg-slate-50 rounded-xl p-4 text-sm text-slate-600 space-y-1.5 border border-slate-100">
                   <p className="font-semibold text-slate-700 mb-1">What this email will contain</p>
                   <p><span className="text-slate-400">To:</span> {modal.customer.first_name} {modal.customer.last_name}</p>
                   <p><span className="text-slate-400">Relief:</span> {modal.selectedSuggestion.title}</p>
+                  {modal.selectedProduct && (
+                    <p><span className="text-slate-400">Product:</span> {modal.selectedProduct.name}</p>
+                  )}
                   {modal.officerComment.trim() && (
                     <p><span className="text-slate-400">Note:</span> {modal.officerComment.trim()}</p>
                   )}
                   <p className="text-xs text-slate-400 pt-2 border-t border-slate-200 mt-2">
-                    The customer's compliance report will include a full AI-elaborated section explaining this relief measure in plain language.
+                    The customer&apos;s compliance report will include a full AI-elaborated section explaining the relief measure and, if a product was selected, a future pulse score prediction graph.
                   </p>
                 </div>
 

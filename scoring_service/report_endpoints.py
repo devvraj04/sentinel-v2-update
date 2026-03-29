@@ -90,8 +90,8 @@ class ReportGenerationRequest(BaseModel):
         description="URL to the customer self-declaration form.",
     )
     stress_lookback_days: int = Field(
-        default=30,
-        description="Number of days to look back for stress transactions.",
+        default=730,
+        description="Number of days to look back for stress transactions (default 2 years).",
     )
     include_pdf: bool = Field(
         default=False,
@@ -192,26 +192,68 @@ def _pulse_from_events(conn, customer_id: str) -> Dict:
 
 
 def _fetch_stress_transactions(conn, customer_id: str,
-                                lookback_days: int = 30) -> List[Dict]:
-    """Fetch transactions that increased the pulse score."""
+                                lookback_days: int = 730) -> List[Dict]:
+    """
+    Fetch transactions that increased the pulse score.
+
+    Queries transaction_pulse_events for 'positive' (stress) direction events.
+    Falls back to ALL scored events ordered by severity if no positive events exist.
+    Uses a wide default window (730 days) so seeded / demo data is always visible.
+    """
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        # Primary: stress-causing (positive direction) events within the lookback window
         cur.execute(
             """
             SELECT
-                event_id, customer_id, event_ts AS scored_at, amount, platform,
-                inferred_category, txn_severity AS severity,
-                delta_applied AS pulse_delta, pulse_score_after AS new_pulse_score,
-                severity_direction AS direction
-            FROM transaction_pulse_events
-            WHERE customer_id = %s
-              AND severity_direction = 'positive'
-              AND event_ts >= NOW() - INTERVAL '%s days'
-            ORDER BY delta_applied DESC
+                tpe.event_id,
+                tpe.customer_id,
+                tpe.event_ts        AS scored_at,
+                tpe.amount,
+                tpe.platform,
+                tpe.inferred_category,
+                tpe.txn_severity    AS severity,
+                tpe.delta_applied   AS pulse_delta,
+                tpe.pulse_score_after AS new_pulse_score,
+                tpe.severity_direction AS direction
+            FROM transaction_pulse_events tpe
+            WHERE tpe.customer_id = %s
+              AND tpe.severity_direction = 'positive'
+              AND tpe.event_ts >= NOW() - (interval '1 day' * %s)
+            ORDER BY tpe.delta_applied DESC
             LIMIT 50
             """,
             (customer_id, lookback_days),
         )
         rows = cur.fetchall()
+
+    if rows:
+        return [dict(r) for r in rows]
+
+    # Fallback: no positive events in the window — return all scored events
+    # ordered by severity so the report is never empty for a scored customer.
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            SELECT
+                tpe.event_id,
+                tpe.customer_id,
+                tpe.event_ts        AS scored_at,
+                tpe.amount,
+                tpe.platform,
+                tpe.inferred_category,
+                tpe.txn_severity    AS severity,
+                tpe.delta_applied   AS pulse_delta,
+                tpe.pulse_score_after AS new_pulse_score,
+                tpe.severity_direction AS direction
+            FROM transaction_pulse_events tpe
+            WHERE tpe.customer_id = %s
+            ORDER BY tpe.txn_severity DESC, tpe.event_ts DESC
+            LIMIT 50
+            """,
+            (customer_id,),
+        )
+        rows = cur.fetchall()
+
     return [dict(r) for r in rows]
 
 
@@ -298,15 +340,16 @@ async def generate_report(
             },
             "flagged_transactions": [
                 {
-                    "event_id":         t.get("event_id", ""),
-                    "scored_at":        str(t.get("scored_at", "")),
-                    "amount":           t.get("amount", 0),
-                    "platform":         t.get("platform", ""),
-                    "category_label":   t.get("category_label", t.get("inferred_category", "")),
-                    "inferred_category":t.get("inferred_category", ""),
-                    "severity":         t.get("severity", t.get("txn_severity", 0)),
-                    "pulse_delta":      t.get("pulse_delta", t.get("delta_applied", 0)),
-                    "new_pulse_score":  t.get("new_pulse_score", t.get("pulse_score_after", 0)),
+                    "event_id":          str(t.get("event_id", "")),
+                    "scored_at":         str(t.get("scored_at", "")),
+                    "amount":            float(t.get("amount", 0) or 0),
+                    "platform":          t.get("platform", "") or "",
+                    "category_label":    t.get("category_label", "") or t.get("inferred_category", "") or "",
+                    "inferred_category": t.get("inferred_category", "") or "",
+                    "severity":          float(t.get("severity", 0) or t.get("txn_severity", 0) or 0),
+                    "pulse_delta":       float(t.get("pulse_delta", 0) or t.get("delta_applied", 0) or 0),
+                    "new_pulse_score":   float(t.get("new_pulse_score", 0) or t.get("pulse_score_after", 0) or 0),
+                    "direction":         t.get("direction", "") or t.get("severity_direction", "") or "",
                 }
                 for t in transactions
             ],

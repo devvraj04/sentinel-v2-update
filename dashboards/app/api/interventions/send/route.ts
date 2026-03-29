@@ -19,6 +19,7 @@ export async function POST(req: Request) {
       last_name,
       risk_tier,
       selected_relief,   // { id, title, description }
+      selected_product,  // { id, name, tagline, description, pulse_reduction_pct, icon, color } | undefined
       officer_comment,   // string | undefined
     } = body;
 
@@ -47,11 +48,36 @@ export async function POST(req: Request) {
     if (selected_relief) {
       reportUrl += `&relief=${encodeURIComponent(JSON.stringify(selected_relief))}`;
     }
+    if (selected_product) {
+      reportUrl += `&product=${encodeURIComponent(JSON.stringify(selected_product))}`;
+    }
     if (officer_comment?.trim()) {
       reportUrl += `&note=${encodeURIComponent(officer_comment.trim())}`;
     }
 
     const tierColor = risk_tier === 'CRITICAL' ? '#ef4444' : '#f59e0b';
+
+    // Build the product preview block shown in the email body
+    const productEmailBlock = selected_product
+      ? `
+        <div style="margin:20px 0;">
+          <p style="margin:0 0 10px 0;font-size:15px;font-weight:600;color:#0f172a;">
+            🏦 Exclusive Bank Product Recommendation
+          </p>
+          <div style="background:#eef2ff;border-left:4px solid #6366f1;border-radius:0 8px 8px 0;padding:20px;">
+            <p style="margin:0 0 4px 0;font-size:15px;font-weight:700;color:#3730a3;">${selected_product.name}</p>
+            <p style="margin:0 0 8px 0;font-size:13px;font-style:italic;color:#4f46e5;">${selected_product.tagline}</p>
+            <p style="margin:0 0 10px 0;font-size:14px;color:#312e81;line-height:1.6;">${selected_product.description}</p>
+            <p style="margin:0;font-size:13px;font-weight:700;color:#4338ca;">
+              📉 Projected pulse score reduction: ↓${selected_product.pulse_reduction_pct}% over 6 months
+            </p>
+          </div>
+          <p style="margin:8px 0 0 0;font-size:13px;color:#64748b;">
+            Your compliance report includes a personalised future pulse score prediction graph showing the impact of this product on your risk profile.
+          </p>
+        </div>
+      `
+      : '';
 
     // Build the relief preview block shown in the email body
     const reliefEmailBlock = selected_relief
@@ -118,6 +144,8 @@ export async function POST(req: Request) {
                 </div>
 
                 ${reliefEmailBlock}
+
+                ${productEmailBlock}
 
                 <p>As part of our regulatory protocol, you are required to review your compliance report and formally acknowledge it. The report includes a detailed explanation of your recommended relief option.</p>
 

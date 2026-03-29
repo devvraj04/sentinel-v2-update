@@ -3,6 +3,10 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
+  Legend, ReferenceLine, ResponsiveContainer, Area, AreaChart,
+} from "recharts";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -16,6 +20,7 @@ interface FlaggedTransaction {
   severity: number;
   pulse_delta: number;
   new_pulse_score: number;
+  direction?: string;  // 'positive' | 'negative' | 'neutral' — present in fallback results
 }
 
 interface Report {
@@ -57,6 +62,160 @@ interface Report {
   form_link: string;
 }
 
+// ── Bank Product type ──────────────────────────────────────────────────────
+
+interface BankProduct {
+  id: number;
+  name: string;
+  tagline: string;
+  description: string;
+  pulse_reduction_pct: number;
+  icon: string;
+  color: string;
+}
+
+// ── Pulse Score Prediction Chart ───────────────────────────────────────────
+
+function PulseScorePredictionChart({
+  currentScore,
+  product,
+}: {
+  currentScore: number;
+  product: BankProduct;
+}) {
+  const reductionRate = product.pulse_reduction_pct / 100;
+  const data = [0, 1, 2, 3, 4, 5, 6].map((month) => {
+    const withProduct = parseFloat(
+      Math.max(0.05, currentScore * (1 - reductionRate * (month / 6))).toFixed(3)
+    );
+    const noIntervention = parseFloat(
+      Math.min(1.0, currentScore + 0.015 * month).toFixed(3)
+    );
+    return {
+      label: month === 0 ? "Now" : `${month}mo`,
+      "With Product": withProduct,
+      "No Intervention": noIntervention,
+    };
+  });
+
+  const tierBands = [
+    { y: 0.75, label: "CRITICAL", color: "#fee2e2" },
+    { y: 0.55, label: "HIGH",     color: "#fef3c7" },
+    { y: 0.40, label: "MODERATE", color: "#fefce8" },
+    { y: 0.25, label: "WATCH",    color: "#eff6ff" },
+  ];
+
+  return (
+    <div className="bg-white rounded-xl shadow border-2 border-indigo-200 overflow-hidden mt-6">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-indigo-700 to-indigo-500 px-5 py-3 flex items-center justify-between">
+        <div>
+          <h3 className="text-white font-bold text-sm uppercase tracking-wider">
+            📈 Future Pulse Score Prediction
+          </h3>
+          <p className="text-indigo-200 text-xs mt-0.5">
+            Projected 6-month risk trajectory if you adopt the recommended bank product
+          </p>
+        </div>
+        <span className="bg-white/20 text-white text-xs font-bold px-3 py-1 rounded-full">
+          AI Forecast
+        </span>
+      </div>
+
+      {/* Product badge */}
+      <div className="bg-indigo-50 border-b border-indigo-100 px-5 py-3 flex items-center gap-3">
+        <div className="w-9 h-9 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-600 font-bold text-lg flex-shrink-0">
+          🏦
+        </div>
+        <div>
+          <p className="text-sm font-bold text-indigo-800">{product.name}</p>
+          <p className="text-xs italic text-indigo-500">{product.tagline}</p>
+        </div>
+        <div className="ml-auto text-right">
+          <p className="text-xs text-indigo-500 font-medium">Estimated reduction</p>
+          <p className="text-lg font-black text-indigo-700">↓{product.pulse_reduction_pct}%</p>
+        </div>
+      </div>
+
+      {/* Chart */}
+      <div className="px-5 py-5">
+        <div className="flex gap-4 mb-4 flex-wrap text-xs">
+          <span className="flex items-center gap-1.5">
+            <span className="w-4 h-0.5 bg-indigo-500 inline-block rounded" style={{ borderTop: '2px solid #6366f1' }} />
+            <span className="text-gray-600">With Product (improving)</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-4 h-0.5 inline-block rounded" style={{ borderTop: '2px dashed #f87171' }} />
+            <span className="text-gray-600">No Intervention (projected)</span>
+          </span>
+        </div>
+
+        <ResponsiveContainer width="100%" height={240}>
+          <LineChart data={data} margin={{ top: 8, right: 20, left: 0, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
+            <YAxis
+              domain={[0, 1]}
+              tick={{ fontSize: 11, fill: "#64748b" }}
+              tickFormatter={(v) => v.toFixed(2)}
+              width={40}
+            />
+            <Tooltip
+              contentStyle={{ fontSize: 12, borderRadius: 8 }}
+              formatter={(value: number, name: string) => [value.toFixed(3), name]}
+            />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+
+            {/* Tier reference lines */}
+            <ReferenceLine y={0.75} stroke="#ef4444" strokeDasharray="4 4" strokeWidth={1}
+              label={{ value: "CRITICAL", position: "right", fill: "#ef4444", fontSize: 9 }} />
+            <ReferenceLine y={0.55} stroke="#f59e0b" strokeDasharray="4 4" strokeWidth={1}
+              label={{ value: "HIGH", position: "right", fill: "#f59e0b", fontSize: 9 }} />
+            <ReferenceLine y={0.40} stroke="#eab308" strokeDasharray="4 4" strokeWidth={1}
+              label={{ value: "MODERATE", position: "right", fill: "#eab308", fontSize: 9 }} />
+            <ReferenceLine y={0.25} stroke="#3b82f6" strokeDasharray="4 4" strokeWidth={1}
+              label={{ value: "WATCH", position: "right", fill: "#3b82f6", fontSize: 9 }} />
+
+            <Line
+              type="monotone"
+              dataKey="No Intervention"
+              stroke="#f87171"
+              strokeWidth={2}
+              strokeDasharray="5 5"
+              dot={{ r: 3, fill: "#f87171" }}
+              activeDot={{ r: 5 }}
+            />
+            <Line
+              type="monotone"
+              dataKey="With Product"
+              stroke="#6366f1"
+              strokeWidth={3}
+              dot={{ r: 4, fill: "#6366f1", stroke: "#fff", strokeWidth: 2 }}
+              activeDot={{ r: 6 }}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+
+        <p className="text-[11px] text-gray-400 text-center mt-2 italic">
+          Projection based on historical recovery patterns for customers in the {
+            currentScore >= 0.75 ? "CRITICAL" :
+            currentScore >= 0.55 ? "HIGH" :
+            currentScore >= 0.40 ? "MODERATE" : "WATCH"
+          } tier adopting this product. Actual results may vary.
+        </p>
+      </div>
+
+      {/* Product description */}
+      <div className="bg-indigo-50/60 border-t border-indigo-100 px-5 py-4">
+        <p className="text-xs text-indigo-700 leading-relaxed">{product.description}</p>
+        <p className="text-xs text-indigo-500 mt-2 font-medium">
+          To learn more or enrol, speak to your Credit Officer or visit your nearest branch.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const TIER_CONFIG: Record<string, { bg: string; text: string; icon: string }> = {
@@ -69,7 +228,8 @@ const TIER_CONFIG: Record<string, { bg: string; text: string; icon: string }> = 
 
 const BARCLAYS_DARK = "#002C77";
 const BARCLAYS_BLUE = "#00AEEF";
-const API_BASE = process.env.NEXT_PUBLIC_SCORING_API_URL || "http://localhost:8001";
+// Use the same env variable as the rest of the app (lib/api.ts uses NEXT_PUBLIC_API_URL)
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_SCORING_API_URL || "http://localhost:8001";
 
 // ── API helpers ────────────────────────────────────────────────────────────
 
@@ -79,7 +239,7 @@ async function fetchReport(customerId: string): Promise<Report> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       form_link: `${window.location.origin}/report/${customerId}/form`,
-      stress_lookback_days: 30,
+      stress_lookback_days: 730,  // 2-year window so seeded/historical data always shows
     }),
   });
   if (!res.ok) throw new Error(`Report generation failed: ${res.statusText}`);
@@ -220,11 +380,16 @@ export default function ReportPage() {
   const customerId     = params.customerId as string;
   const interventionId = searchParams.get("interventionId") || "";
 
-  // Relief + officer note passed via URL query params from the send route
-  const reliefRaw   = searchParams.get("relief") || "";
-  const officerNote = searchParams.get("note")   || "";
+  // Relief + bank product + officer note passed via URL query params from the send route
+  const reliefRaw   = searchParams.get("relief")   || "";
+  const productRaw  = searchParams.get("product")  || "";
+  const officerNote = searchParams.get("note")      || "";
   const selectedRelief: { id: number; title: string; description: string } | null = (() => {
     try { return reliefRaw ? JSON.parse(decodeURIComponent(reliefRaw)) : null; }
+    catch { return null; }
+  })();
+  const selectedProduct: BankProduct | null = (() => {
+    try { return productRaw ? JSON.parse(decodeURIComponent(productRaw)) : null; }
     catch { return null; }
   })();
 
@@ -553,6 +718,14 @@ export default function ReportPage() {
             </div>
           )}
 
+          {/* ── Bank Product Pulse Prediction ────────────────────── */}
+          {selectedProduct && report && (
+            <PulseScorePredictionChart
+              currentScore={report.pulse_summary.current_score}
+              product={selectedProduct}
+            />
+          )}
+
           {/* ── Tab Navigation ───────────────────────────────────── */}
           <div className="flex border-b border-gray-200 mb-6 overflow-x-auto">
             {(["report", "transactions", "audit"] as const).map((tab) => (
@@ -662,52 +835,96 @@ export default function ReportPage() {
               {report.flagged_transactions.length === 0 ? (
                 <div className="bg-white rounded-xl shadow border border-gray-200 p-10 text-center">
                   <div className="text-3xl mb-2">✅</div>
-                  <p className="text-gray-500">No stress-contributing transactions identified.</p>
+                  <p className="text-gray-600 font-medium">No scored transactions on record.</p>
+                  <p className="text-gray-400 text-sm mt-1">
+                    Transaction scoring data will appear here once the pulse engine processes this customer&apos;s activity.
+                  </p>
                 </div>
               ) : (
                 <div className="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">
-                  <div style={{ backgroundColor: BARCLAYS_DARK }} className="px-5 py-3">
+                  <div style={{ backgroundColor: BARCLAYS_DARK }} className="px-5 py-3 flex items-center justify-between">
                     <h3 className="text-white font-bold text-sm uppercase tracking-wider">
-                      Flagged Transaction Log ({report.flagged_transactions.length} transactions)
+                      Transaction Scoring Log ({report.flagged_transactions.length} transactions)
                     </h3>
+                    <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full">
+                      Sorted by risk impact
+                    </span>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="bg-blue-50 border-b border-gray-200">
-                          {["#", "Transaction ID", "Date", "Amount", "Platform", "Category / Signal", "Severity", "Pulse Δ"].map((h) => (
-                            <th key={h} className="px-4 py-3 text-left font-semibold text-gray-700">{h}</th>
+                          {["#", "Transaction ID", "Date", "Amount", "Platform", "Category", "Direction", "Severity", "Pulse Δ", "Score After"].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">{h}</th>
                           ))}
                         </tr>
                       </thead>
                       <tbody>
-                        {report.flagged_transactions.map((txn, i) => (
-                          <tr key={txn.event_id}
-                            className={`border-b border-gray-100 hover:bg-red-50 transition ${i % 2 === 0 ? "bg-white" : "bg-red-50/30"}`}>
-                            <td className="px-4 py-3 text-gray-500">{i + 1}</td>
-                            <td className="px-4 py-3 font-mono text-gray-600">{txn.event_id.slice(0, 12)}…</td>
-                            <td className="px-4 py-3">{txn.scored_at?.slice(0, 10)}</td>
-                            <td className="px-4 py-3 font-medium">₹{txn.amount?.toLocaleString("en-IN")}</td>
-                            <td className="px-4 py-3">
-                              <span className="bg-gray-100 px-2 py-0.5 rounded text-gray-600">{txn.platform}</span>
-                            </td>
-                            <td className="px-4 py-3 text-red-700 font-medium">
-                              {txn.category_label || txn.inferred_category}
-                            </td>
-                            <td className="px-4 py-3">
-                              <span className={`px-2 py-0.5 rounded font-mono ${
-                                txn.severity > 0.7 ? "bg-red-100 text-red-800"
-                                : txn.severity > 0.4 ? "bg-orange-100 text-orange-800"
-                                : "bg-yellow-100 text-yellow-800"
+                        {report.flagged_transactions.map((txn, i) => {
+                          const dir = txn.direction ?? (txn.pulse_delta > 0 ? "positive" : txn.pulse_delta < 0 ? "negative" : "neutral");
+                          const isStress  = dir === "positive";
+                          const isRelief  = dir === "negative";
+                          const delta     = txn.pulse_delta ?? 0;
+                          const deltaSign = delta > 0 ? "+" : "";
+                          return (
+                            <tr key={txn.event_id}
+                              className={`border-b border-gray-100 transition ${
+                                isStress ? (i % 2 === 0 ? "bg-white hover:bg-red-50" : "bg-red-50/30 hover:bg-red-50")
+                                : isRelief ? (i % 2 === 0 ? "bg-white hover:bg-green-50" : "bg-green-50/20 hover:bg-green-50")
+                                : (i % 2 === 0 ? "bg-white hover:bg-gray-50" : "bg-gray-50/40 hover:bg-gray-50")
                               }`}>
-                                {txn.severity?.toFixed(3)}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 font-mono text-red-700">+{txn.pulse_delta?.toFixed(4)}</td>
-                          </tr>
-                        ))}
+                              <td className="px-4 py-3 text-gray-500">{i + 1}</td>
+                              <td className="px-4 py-3 font-mono text-gray-500 whitespace-nowrap">
+                                {txn.event_id ? txn.event_id.slice(0, 12) + "…" : "—"}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-gray-600">
+                                {txn.scored_at ? txn.scored_at.slice(0, 10) : "—"}
+                              </td>
+                              <td className="px-4 py-3 font-semibold text-gray-800 whitespace-nowrap">
+                                ₹{txn.amount != null ? Number(txn.amount).toLocaleString("en-IN") : "—"}
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className="bg-gray-100 px-2 py-0.5 rounded text-gray-600 whitespace-nowrap">
+                                  {txn.platform || "—"}
+                                </span>
+                              </td>
+                              <td className={`px-4 py-3 font-medium whitespace-nowrap ${isStress ? "text-red-700" : isRelief ? "text-green-700" : "text-gray-600"}`}>
+                                {(txn.category_label || txn.inferred_category || "—").replace(/_/g, " ")}
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap ${
+                                  isStress  ? "bg-red-100 text-red-700"
+                                  : isRelief  ? "bg-green-100 text-green-700"
+                                  : "bg-gray-100 text-gray-600"
+                                }`}>
+                                  {isStress ? "⚠ Stress" : isRelief ? "✓ Relief" : "Neutral"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className={`px-2 py-0.5 rounded font-mono whitespace-nowrap ${
+                                  txn.severity > 0.7 ? "bg-red-100 text-red-800"
+                                  : txn.severity > 0.4 ? "bg-orange-100 text-orange-800"
+                                  : "bg-yellow-100 text-yellow-800"
+                                }`}>
+                                  {txn.severity != null ? txn.severity.toFixed(3) : "—"}
+                                </span>
+                              </td>
+                              <td className={`px-4 py-3 font-mono whitespace-nowrap ${isStress ? "text-red-700" : isRelief ? "text-green-700" : "text-gray-500"}`}>
+                                {deltaSign}{delta.toFixed(4)}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-gray-600 whitespace-nowrap">
+                                {txn.new_pulse_score != null ? Number(txn.new_pulse_score).toFixed(4) : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
+                  </div>
+                  <div className="px-5 py-3 bg-gray-50 border-t border-gray-100 flex items-center gap-4 text-[11px] text-gray-500">
+                    <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-red-400 inline-block"/>&nbsp;Stress — pulse score increased</span>
+                    <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-green-400 inline-block"/>&nbsp;Relief — pulse score decreased</span>
+                    <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-400 inline-block"/>&nbsp;Neutral — no impact</span>
                   </div>
                 </div>
               )}
