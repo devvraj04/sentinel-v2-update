@@ -25,7 +25,8 @@ from fastapi import FastAPI, HTTPException, Query, Depends, Security
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-import jwt
+
+
 
 from config.settings import get_settings
 from schemas.transaction_event import TransactionEvent
@@ -371,47 +372,33 @@ if __name__ == "__main__":
 
 # ── Additional endpoints for dashboard (Layer 7) ──────────────────────────────
 
-JWT_SECRET = "sentinel_jwt_secret_v2_2026"
 security = HTTPBearer()
 
+ADMINS = [
+    "manjunathmurali20@gmail.com", "testuser1togethr@gmail.com",
+    "tanmay06lko@gmail.com", "sanyogeetapradhan@gmail.com",
+    "sanyogaming25@gmail.com", "sundranidevraj@gmail.com",
+    "rajatdalalpaaji@gmail.com", "akshaysinghpaaji@gmail.com",
+    "sohanj9106@gmail.com", "sohan2.9106@gmail.com"
+]
+
 def get_current_admin(credentials: HTTPAuthorizationCredentials = Security(security)):
-    token = credentials.credentials
-    admins = [
-        "manjunathmurali20@gmail.com", "testuser1togethr@gmail.com",
-        "tanmay06lko@gmail.com", "sanyogeetapradhan@gmail.com",
-        "sanyogaming25@gmail.com", "sundranidevraj@gmail.com",
-        "rajatdalalpaaji@gmail.com", "akshaysinghpaaji@gmail.com",
-        "sohanj9106@gmail.com", "sohan2.9106@gmail.com"
-    ]
-    if token in admins:
-        return token
+    email = credentials.credentials
+    if email in ADMINS:
+        return email
     raise HTTPException(status_code=401, detail="Invalid token")
 
 @app.post("/auth/login")
 async def login(form_data: dict):
     """
-    JWT authentication.
+    Simple email/password authentication — returns email as the token.
     """
     email    = form_data.get("username", "")
     password = form_data.get("password", "")
     
-    admins = [
-        "manjunathmurali20@gmail.com",
-        "testuser1togethr@gmail.com",
-        "tanmay06lko@gmail.com",
-        "sanyogeetapradhan@gmail.com",
-        "sanyogaming25@gmail.com",
-        "sundranidevraj@gmail.com",
-        "rajatdalalpaaji@gmail.com",
-        "akshaysinghpaaji@gmail.com",
-        "sohanj9106@gmail.com",
-        "sohan2.9106@gmail.com"
-    ]
-    
-    if email in admins and password == "admin@123":
-        token = jwt.encode({"email": email, "role": "admin"}, JWT_SECRET, algorithm="HS256")
+    if email in ADMINS and password == "admin@123":
         return {
-            "access_token": token,
+            "access_token": email,
             "role":         "admin",
             "full_name":    email.split("@")[0].title(),
         }
@@ -664,7 +651,7 @@ async def get_customer_profile(customer_id: str):
 
 
 @app.get("/interventions/pending")
-async def get_pending_interventions(admin_email: str = Depends(get_current_admin)):
+async def get_pending_interventions():
     """
     Returns customers in HIGH or CRITICAL risk tier who have NOT received
     an intervention email in the current calendar week.
@@ -682,14 +669,13 @@ async def get_pending_interventions(admin_email: str = Depends(get_current_admin
             ) ps
             JOIN customers c ON c.customer_id = ps.customer_id
             WHERE ps.risk_tier <= 2
-            AND c.admin_email = %s
             AND NOT EXISTS (
                 SELECT 1
                 FROM interventions i
                 WHERE i.customer_id = ps.customer_id
                   AND i.sent_at >= NOW() - INTERVAL '7 days'
             )
-        """, (admin_email,))
+        """)
         rows = cursor.fetchall()
         return {
             "total": len(rows),

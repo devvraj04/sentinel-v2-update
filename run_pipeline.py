@@ -113,10 +113,10 @@ def run_validate(args):
 
 
 def run_score_batch(args):
-    """Batch-score all customers using latest model and baselines."""
+    """Batch-score all deferred transactions using latest model and baselines."""
     print()
     print("=" * 55)
-    print("  SENTINEL V2 — Batch Scoring")
+    print("  SENTINEL V2 — EOD Batch Scoring (Deferred Txns)")
     print("=" * 55)
 
     import uuid
@@ -127,10 +127,10 @@ def run_score_batch(args):
     from config.settings import get_settings
     from feature_engine.features import compute_all_features
     from feature_engine.delta_features import compute_delta_features, DELTA_FEATURE_NAMES
-    from baseline.baseline_builder import get_baseline
+    from baseline.baseline_builder import batch_get_baselines
     from enrichment.transaction_classifier import classify_transaction
     from ml_models.lightgbm_model import SentinelLightGBM
-    from realtime.pulse_accumulator import assign_risk_tier
+    from realtime.pulse_engine import PulseEngine
 
     s = get_settings()
 
@@ -147,72 +147,91 @@ def run_score_batch(args):
     )
     cursor = conn.cursor(cursor_factory=RealDictCursor)
 
-    cursor.execute("SELECT customer_id FROM customers ORDER BY customer_id")
-    customers = [str(r["customer_id"]) for r in cursor.fetchall()]
-    print(f"  Scoring {len(customers)} customers...")
+    # Query all transactions from the last 24h that were NOT scored in real-time
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(hours=24)
+    print(f"  Fetching deferred transactions since {window_start.strftime('%Y-%m-%d %H:%M:%S')}...")
 
-    now       = datetime.now(timezone.utc)
-    scored    = 0
-    skipped   = 0
+    cursor.execute("""
+        SELECT t.*
+        FROM transactions t
+        LEFT JOIN transaction_pulse_events p ON t.transaction_id = p.transaction_id
+        WHERE t.txn_timestamp > %s
+          AND p.transaction_id IS NULL
+        ORDER BY t.customer_id, t.txn_timestamp ASC
+    """, (window_start,))
+    txns = [dict(r) for r in cursor.fetchall()]
+
+    if not txns:
+        print("  ✓ No deferred transactions to score.")
+        conn.close()
+        return
+
+    print(f"  Found {len(txns)} transactions to process.")
+
+    # Get unique customers
+    customer_ids = list(set([str(t["customer_id"]) for t in txns]))
+    baselines = batch_get_baselines(customer_ids, conn=conn)
+
+    scored = 0
+    skipped = 0
     tier_dist = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
 
-    for i, cid in enumerate(customers):
-        baseline = get_baseline(cid, conn=conn)
-        if baseline is None:
+    # Use PulseEngine to properly accumulate and log the batch scores
+    import redis
+    redis_client = redis.Redis(host=s.REDIS_HOST, port=s.REDIS_PORT, db=s.REDIS_DB, decode_responses=True)
+    engine = PulseEngine(db_conn=conn, redis_client=redis_client, lightgbm_model=model)
+
+    for i, txn in enumerate(txns):
+        cid = str(txn["customer_id"])
+        baseline = baselines.get(cid)
+        if not baseline:
             skipped += 1
             continue
 
         try:
-            current_feats = compute_all_features(cid, as_of=now, conn=conn)
-        except Exception:
+            # We must use PulseEngine.process_transaction directly to reuse its math,
+            # but we spoof an event object.
+            from schemas.transaction_event import TransactionEvent
+            event = TransactionEvent(
+                event_id=txn.get("transaction_id", str(uuid.uuid4())),
+                customer_id=cid,
+                account_number=txn.get("account_number", ""),
+                sender_id=txn.get("sender_id", ""),
+                sender_name=txn.get("sender_name", ""),
+                receiver_id=txn.get("receiver_id", ""),
+                receiver_name=txn.get("receiver_name", ""),
+                amount=float(txn["amount"]),
+                platform=txn.get("platform", "UPI"),
+                payment_status=txn.get("payment_status", "success"),
+                txn_timestamp=txn["txn_timestamp"].isoformat(),
+                balance_before=float(txn["balance_before"]) if txn["balance_before"] is not None else None,
+                balance_after=float(txn["balance_after"]) if txn["balance_after"] is not None else None,
+            )
+            # engine.process() does everything: classification, feature engine, inference, DB logging
+            result = engine.process(event)
+            if result:
+                scored += 1
+                tier_dist[result.get("risk_tier", 5)] += 1
+            else:
+                skipped += 1
+        except Exception as e:
             skipped += 1
-            continue
 
-        # Build a representative "neutral" transaction for batch scoring
-        txn_dict = {
-            "platform": "UPI", "payment_status": "success",
-            "sender_id": "batch@scoring", "receiver_id": "batch@scoring",
-            "amount": 0.0, "balance_before": None, "balance_after": None,
-            "txn_timestamp": now.isoformat(),
-        }
-        from enrichment.transaction_category import TransactionCategory
-        cat = TransactionCategory(category="UNKNOWN", confidence=0.0,
-                                  is_debit=True, is_stress_signal=False, stress_weight=0.0)
+        if (i + 1) % 100 == 0:
+            print(f"    Scored {i+1}/{len(txns)}...")
 
-        delta = compute_delta_features(current_feats, baseline, txn_dict, cat)
-        x = np.array([delta.get(f, 0.0) for f in DELTA_FEATURE_NAMES], dtype=np.float32)
-        x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
-
-        severity  = float(model.predict_single(x))
-        tier_info = assign_risk_tier(severity)
-
-        cursor.execute("""
-            INSERT INTO pulse_scores (score_id, customer_id, pulse_score,
-                risk_tier, risk_label, score_ts, last_updated)
-            VALUES (%s, %s, %s, %s, %s, NOW(), NOW())
-        """, (str(uuid.uuid4()), cid, round(severity, 6),
-              tier_info["tier"], tier_info["label"]))
-
-        tier_dist[tier_info["tier"]] += 1
-        scored += 1
-
-        if (i + 1) % 200 == 0:
-            conn.commit()
-            print(f"    Scored {i+1}/{len(customers)}...")
-
-    conn.commit()
     conn.close()
 
     print()
     print(f"  Scored:  {scored:,}")
     print(f"  Skipped: {skipped:,}")
     print()
-    print("  Risk tier distribution:")
+    print("  Final risk tier distribution for batch:")
     tier_labels = {1:"CRITICAL", 2:"HIGH", 3:"MODERATE", 4:"WATCH", 5:"STABLE"}
     for tier, cnt in tier_dist.items():
-        pct = cnt / max(scored, 1) * 100
-        bar = "█" * int(pct / 2)
-        print(f"    Tier {tier} {tier_labels[tier]:<10}  {cnt:>5}  ({pct:>5.1f}%)  {bar}")
+        if cnt > 0:
+            print(f"    Tier {tier} {tier_labels[tier]:<10}: {cnt}")
     print("=" * 55)
 
 

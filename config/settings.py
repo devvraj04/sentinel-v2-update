@@ -64,7 +64,7 @@ class Settings(BaseSettings):
 
     # ── Pulse Score Accumulator ──────────────────────────────────
     # All values are configuration — nothing is hardcoded in the engine itself.
-    PULSE_DAMPING_NOISE_FLOOR: float = 0.10        # severity below this → delta = 0
+    PULSE_DAMPING_NOISE_FLOOR: float = 0.005        # severity below this → delta = 0
     PULSE_HIGH_SCORE_DAMPING: float = 0.30          # damping factor when score is near-critical
     PULSE_HIGH_SCORE_THRESHOLD: float = 0.80        # score above this → apply high-score damping
     PULSE_RECOVERY_AMPLIFICATION: float = 1.50      # amplification for recovering customers

@@ -26,6 +26,7 @@ CATEGORY PHILOSOPHY:
 ─────────────────────────────────────────────────────────────────────────────
 """
 from __future__ import annotations
+import math
 from config.settings import get_settings
 
 settings = get_settings()
@@ -104,7 +105,10 @@ def compute_delta(severity: float, direction: str, current_score: float) -> floa
         else settings.PULSE_MAX_SINGLE_DELTA
     )
 
-    raw_delta = effective_severity * max_delta
+    # Use square root to construct a logarithmic scale, stretching out low-end severity scores
+    # so that a 0.03 model probability still generates a tiny, meaningful delta
+    scaled_severity = math.sqrt(effective_severity)
+    raw_delta = scaled_severity * max_delta
 
     # High-score damping: score near critical → needs strong evidence to move further
     if (current_score > settings.PULSE_HIGH_SCORE_THRESHOLD

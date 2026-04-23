@@ -79,7 +79,35 @@ class SentinelConsumer:
                     continue
                 try:
                     event  = TransactionEvent.from_kafka_payload(msg.value())
-                    result = self.engine.process(event) if not self.dry_run else {"dry_run": True}
+
+                    if self.dry_run:
+                        result = {"dry_run": True}
+                    else:
+                        # ── Classify-then-gate ─────────────────────────────
+                        from enrichment.transaction_classifier import classify_transaction
+                        from realtime.transaction_gate import should_score_realtime
+
+                        txn_dict = {
+                            "sender_id": event.sender_id,
+                            "sender_name": event.sender_name,
+                            "receiver_id": event.receiver_id,
+                            "receiver_name": event.receiver_name,
+                            "amount": event.amount,
+                            "platform": event.platform,
+                            "payment_status": event.payment_status,
+                            "balance_before": event.balance_before,
+                            "balance_after": event.balance_after,
+                            "txn_timestamp": event.txn_timestamp.isoformat(),
+                        }
+                        category = classify_transaction(txn_dict, event.account_number)
+
+                        if should_score_realtime(category, event.amount, event.customer_id, self._redis):
+                            # High-signal → full model scoring
+                            result = self.engine.process(event)
+                        else:
+                            # Low-signal → write raw txn to DB, skip model
+                            result = self._defer_to_eod(event, category)
+
                     self._producer.produce(
                         topic=settings.TOPIC_TRANSACTION_PULSE,
                         key=event.customer_id.encode("utf-8"),
@@ -96,8 +124,10 @@ class SentinelConsumer:
                         s_aft = result.get("pulse_score_after", 0.0)
                         label = result.get("risk_label", "?")
                         cid   = str(result.get("customer_id", "?"))[:12]
+                        deferred = result.get("deferred_to_eod", False)
+                        tag   = "[DEFER]" if deferred else "[PULSE]"
                         print(
-                            f"[PULSE] {cid:<12}  {cat:<22}  "
+                            f"{tag} {cid:<12}  {cat:<22}  "
                             f"sev={sev:.2f}  delta={delta:+.4f}  "
                             f"score={s_bef:.4f}→{s_aft:.4f}  {label}"
                         )
@@ -129,6 +159,70 @@ class SentinelConsumer:
             )
         except Exception:
             pass
+
+    def _defer_to_eod(self, event: TransactionEvent, category) -> dict:
+        """
+        Write the raw transaction to the DB for EOD batch scoring,
+        but skip the expensive model inference pipeline entirely.
+        Returns a lightweight result dict.
+        """
+        import psycopg2
+        try:
+            conn = psycopg2.connect(
+                host=settings.POSTGRES_HOST, port=settings.POSTGRES_PORT,
+                database=settings.POSTGRES_DB, user=settings.POSTGRES_USER,
+                password=settings.POSTGRES_PASSWORD,
+            )
+            cursor = conn.cursor()
+            cursor.execute("""\
+                INSERT INTO transactions (
+                    transaction_id, customer_id, account_number,
+                    sender_id, sender_name,
+                    receiver_id, receiver_name,
+                    amount, platform, payment_status,
+                    reference_number,
+                    balance_before, balance_after,
+                    txn_timestamp
+                ) VALUES (
+                    %s,%s,%s, %s,%s, %s,%s, %s,%s,%s,
+                    %s, %s,%s, %s
+                )
+                ON CONFLICT DO NOTHING
+            """, (
+                event.event_id, event.customer_id, event.account_number,
+                event.sender_id, event.sender_name,
+                event.receiver_id, event.receiver_name,
+                event.amount, event.platform, event.payment_status,
+                None,
+                event.balance_before, event.balance_after,
+                event.txn_timestamp,
+            ))
+            conn.commit()
+            cursor.close()
+            conn.close()
+        except Exception as e:
+            print(f"  ⚠ Deferred txn DB write failed (non-fatal): {e}")
+
+        return {
+            "event_id":              event.event_id,
+            "customer_id":           event.customer_id,
+            "scored_at":             datetime.now(timezone.utc).isoformat(),
+            "amount":                event.amount,
+            "platform":              event.platform,
+            "inferred_category":     category.category,
+            "classifier_confidence": round(category.confidence, 4),
+            "txn_severity":          0.0,
+            "severity_direction":    "neutral",
+            "delta_applied":         0.0,
+            "pulse_score_before":    0.0,
+            "pulse_score_after":     0.0,
+            "risk_tier":             5,
+            "risk_label":            "STABLE",
+            "top_features":          [],
+            "model_version":         "deferred_eod",
+            "scoring_latency_ms":    0,
+            "deferred_to_eod":       True,
+        }
 
 
 if __name__ == "__main__":

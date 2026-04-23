@@ -100,20 +100,7 @@ class PulseEngine:
             cursor = conn.cursor(cursor_factory=RealDictCursor)
             cid    = event.customer_id
 
-            # ── Fraud Gate — runs before any pulse logic ──────────────────
-            # If a fraud signal fires, we quarantine this transaction:
-            #   • still write it to raw transactions (for audit)
-            #   • persist a fraud_alert row  ← returns the new alert_id
-            #   • skip all pulse score changes
-            #   • return a fraud_quarantined result to the caller
-            fraud_result = self._fraud_detector.check(event, conn)
-            if fraud_result.is_fraud:
-                self._write_raw_transaction(event, cursor)
-                alert_id = self._persist_fraud_alert(event, fraud_result, cursor)  # ← capture id
-                conn.commit()
-                cursor.close()
-                return self._fraud_quarantined_result(event, fraud_result, t_start, alert_id)  # ← pass id
-            # ── End fraud gate ────────────────────────────────────────────
+
 
             # Step 1: Fetch baseline
             baseline = get_baseline(cid, redis_client=self.redis_client, conn=conn)
